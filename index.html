@@ -54,6 +54,7 @@ button,input,textarea,select{font:inherit}button{cursor:pointer;touch-action:man
  <div class="settingsgrid">
   <button class="secondary" id="exportJson">Xuất JSON</button><button class="secondary" id="importJson">Nhập JSON</button>
   <button class="secondary" id="exportTxt">Xuất TXT</button><button class="secondary" id="installBtn">Cài ứng dụng</button>
+  <button class="secondary" id="resetUsed">Hoàn tác tất cả</button>
  </div>
  <input type="file" id="fileInput" accept=".json,application/json" hidden>
  <p class="hint" style="margin-top:15px">Bản sao lưu JSON bao gồm key, trạng thái và thời gian. Hãy giữ file sao lưu ở nơi riêng tư.</p>
@@ -85,7 +86,7 @@ function render(){
  $('bulkInfo').textContent=keys.filter(k=>!k.usedAt).length+' key chưa sử dụng';
  $('keyList').innerHTML=filtered.length?filtered.map(k=>{
  const idx=keys.findIndex(x=>x.id===k.id)+1, used=!!k.usedAt;
- return `<article class="keycard"><div class="keytop"><span class="keyid">KEY #${String(idx).padStart(3,'0')}</span><span class="status ${used?'used':'unused'}">${used?'✓ ĐÃ SỬ DỤNG':'● CHƯA SỬ DỤNG'}</span></div><div class="keyvalue">${escapeHtml(k.value)}</div><div class="meta">${used?'Đã sao chép lần đầu: '+date(k.usedAt):'Được thêm: '+date(k.createdAt)}</div><div class="cardactions"><button class="primary copy" data-copy="${escapeHtml(k.id)}">${used?'⧉  SAO CHÉP LẠI':'⧉  SAO CHÉP'}</button><button class="secondary smallbtn" title="Chỉnh sửa" aria-label="Chỉnh sửa" data-edit="${escapeHtml(k.id)}">✎</button><button class="secondary smallbtn" title="Xóa" aria-label="Xóa" data-delete="${escapeHtml(k.id)}">⌫</button></div></article>`;
+ return `<article class="keycard"><div class="keytop"><span class="keyid">KEY #${String(idx).padStart(3,'0')}</span><span class="status ${used?'used':'unused'}">${used?'✓ ĐÃ SỬ DỤNG':'● CHƯA SỬ DỤNG'}</span></div><div class="keyvalue">${escapeHtml(k.value)}</div><div class="meta">${used?'Đã sao chép lần đầu: '+date(k.usedAt):'Được thêm: '+date(k.createdAt)}</div><div class="cardactions"><button class="primary copy" data-copy="${escapeHtml(k.id)}">${used?'⧉  SAO CHÉP LẠI':'⧉  SAO CHÉP'}</button>${used?`<button class="secondary smallbtn" title="Đánh dấu chưa sử dụng" aria-label="Đánh dấu chưa sử dụng" data-undo="${escapeHtml(k.id)}">↶</button>`:''}<button class="secondary smallbtn" title="Chỉnh sửa" aria-label="Chỉnh sửa" data-edit="${escapeHtml(k.id)}">✎</button><button class="secondary smallbtn" title="Xóa" aria-label="Xóa" data-delete="${escapeHtml(k.id)}">⌫</button></div></article>`;
  }).join(''):'<div class="empty"><b>Chưa có key nào</b>'+ (q?'Thử từ khóa khác hoặc đổi bộ lọc.':'Nhấn “Thêm” để tạo danh sách key đầu tiên.')+'</div>';
 }
 function open(id){$(id).classList.add('show')}
@@ -94,7 +95,8 @@ function ask(title,msg,fn){$('confirmTitle').textContent=title;$('confirmText').
 async function copyText(text){try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(text)}else{const ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();const ok=document.execCommand('copy');ta.remove();if(!ok)throw Error('clipboard')}return true}catch{return false}}
 async function copyKey(id){const k=keys.find(x=>x.id===id);if(!k)return;if(!await copyText(k.value)){toast('Trình duyệt chặn sao chép. Hãy cấp quyền clipboard hoặc mở qua HTTPS.');return}if(!k.usedAt){k.usedAt=now();persist();render()}try{navigator.vibrate?.(25)}catch{}toast('Đã sao chép key thành công')}
 $('keyList').addEventListener('click',e=>{
- const c=e.target.closest('[data-copy]'), ed=e.target.closest('[data-edit]'), del=e.target.closest('[data-delete]');
+ const c=e.target.closest('[data-copy]'), ed=e.target.closest('[data-edit]'), del=e.target.closest('[data-delete]'), undo=e.target.closest('[data-undo]');
+ if(undo){const k=keys.find(x=>x.id===undo.dataset.undo);if(k){k.usedAt=null;persist();render();toast('Đã chuyển key về chưa sử dụng')}}
  if(c)copyKey(c.dataset.copy);
  if(ed){const k=keys.find(x=>x.id===ed.dataset.edit);if(k){editId=k.id;$('editTitle').textContent='Chỉnh sửa key';$('keyInput').value=k.value;open('editOverlay')}}
  if(del){const k=keys.find(x=>x.id===del.dataset.delete);if(k)ask('Xóa key?',`Bạn có chắc muốn xóa key "${k.value}"? Thao tác này không thể hoàn tác.`,()=>{keys=keys.filter(x=>x.id!==k.id);persist();render();toast('Đã xóa key')})}
@@ -128,6 +130,7 @@ $('exportJson').onclick=()=>{download('key-manager-backup.json',JSON.stringify({
 $('exportTxt').onclick=()=>{download('keys.txt',keys.map(k=>k.value).join('\n'),'text/plain;charset=utf-8');toast('Đã xuất danh sách TXT')};
 $('importJson').onclick=()=>$('fileInput').click();
 $('fileInput').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text()),arr=Array.isArray(d)?d:d.keys;if(!Array.isArray(arr))throw Error();const incoming=arr.filter(x=>x&&typeof x.value==='string').map(x=>({id:uid(),value:x.value.trim(),createdAt:x.createdAt||now(),usedAt:x.usedAt||null})).filter(x=>x.value);ask('Nhập bản sao lưu?',`Tìm thấy ${incoming.length} key hợp lệ. Key trùng sẽ được bỏ qua; dữ liệu hiện tại được giữ nguyên.`,()=>{const set=new Set(keys.map(k=>k.value.toLowerCase()));let n=0;incoming.forEach(k=>{if(!set.has(k.value.toLowerCase())){keys.push(k);set.add(k.value.toLowerCase());n++}});persist();render();toast(`Đã nhập ${n} key mới`)})}catch{toast('File JSON không hợp lệ.')}e.target.value=''};
+$('resetUsed').onclick=()=>{const n=keys.filter(k=>k.usedAt).length;if(!n){toast('Không có key đã sử dụng.');return}ask('Hoàn tác trạng thái tất cả?',`Chuyển ${n} key đã sử dụng về trạng thái chưa sử dụng? Key vẫn được giữ nguyên.`,()=>{keys.forEach(k=>k.usedAt=null);persist();render();close('settingsOverlay');toast(`Đã hoàn tác ${n} key`)})};
 $('clearAll').onclick=()=>ask('Xóa toàn bộ dữ liệu?',`Bạn sắp xóa ${keys.length} key khỏi thiết bị này. Hãy xuất JSON trước nếu muốn sao lưu.`,()=>{keys=[];persist();render();close('settingsOverlay');toast('Đã xóa toàn bộ key')});
 $('installBtn').onclick=()=>{if(deferredInstall){deferredInstall.prompt();deferredInstall.userChoice.finally(()=>deferredInstall=null)}else toast('Dùng menu trình duyệt → Thêm vào màn hình chính. Cần triển khai qua HTTPS để cài PWA.')};
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e});
